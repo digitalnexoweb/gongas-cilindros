@@ -24,12 +24,15 @@ import {
 export function EditarCilindro({
   cilindro,
   enUnCliente,
+  vendido = false,
   alVolver,
   alBorrar,
 }: {
   cilindro: Cilindro;
   /** Un cilindro en un cliente no se puede dar de baja: primero se recibe. */
   enUnCliente: boolean;
+  /** Uno vendido no se da de baja ni se reactiva: para eso se deshace la venta. */
+  vendido?: boolean;
   alVolver(): void;
   /** Después de borrarlo: la ficha ya no existe, hay que salir de ella. */
   alBorrar(): void;
@@ -124,6 +127,11 @@ export function EditarCilindro({
           }
         />
 
+        {vendido ? (
+          <p className="text-sm text-tinta-2">
+            Está vendido: no se da de baja. Si la venta fue un error, se deshace desde la ficha.
+          </p>
+        ) : (
         <Opciones<'si' | 'no'>
           etiqueta="Estado"
           opciones={[
@@ -133,6 +141,7 @@ export function EditarCilindro({
           valor={activo ? 'si' : 'no'}
           alCambiar={(v) => setActivo(v === 'si')}
         />
+        )}
         {!activo && enUnCliente && (
           <p className="-mt-3 rounded-xl border border-vencer-borde bg-vencer-suave p-3 text-sm text-vencer">
             Este cilindro está en un cliente. Primero hay que recibirlo, después darlo de baja.

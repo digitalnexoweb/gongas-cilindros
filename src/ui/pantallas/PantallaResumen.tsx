@@ -16,6 +16,7 @@ import {
   resumenDelMes,
   ultimosMeses,
   variacion,
+  ventasDelMes,
   type Mes,
   type ResumenMensual,
 } from '../../dominio/resumen';
@@ -28,6 +29,7 @@ import { conteoDeHoy, movimientoDelMes, stockPorGasYPeso } from '../panel/panel'
 import { SelectorMes } from '../panel/SelectorMes';
 import { StockPorGas } from '../panel/StockPorGas';
 import { TarjetaPlata } from '../panel/TarjetaPlata';
+import { VentasDelMes } from '../panel/VentasDelMes';
 import { LoQueViene, TarjetasHoy } from '../panel/TarjetasHoy';
 import type { FiltroInicial } from './filtroCilindros';
 
@@ -38,7 +40,13 @@ import type { FiltroInicial } from './filtroCilindros';
  * La plata del mes muestra lo **devengado en ese mes**, no el acumulado: así los
  * meses se suman sin pisarse y el CSV sirve para cobrar (sección 6.5).
  */
-export function PantallaResumen({ alVerCilindros }: { alVerCilindros(filtro: FiltroInicial): void }) {
+export function PantallaResumen({
+  alVerCilindros,
+  alAbrirCilindro,
+}: {
+  alVerCilindros(filtro: FiltroInicial): void;
+  alAbrirCilindro(cilindroId: string): void;
+}) {
   const { estado, hoy, puedeVerPlata } = useEstado();
 
   const mesActual = mesDe(hoy);
@@ -50,6 +58,7 @@ export function PantallaResumen({ alVerCilindros }: { alVerCilindros(filtro: Fil
   const stock = useMemo(() => stockPorGasYPeso(vistas), [vistas]);
   const viene = useMemo(() => empiezanACobrar(estado, hoy), [estado, hoy]);
   const movimiento = useMemo(() => movimientoDelMes(estado, mes), [estado, mes]);
+  const ventas = useMemo(() => ventasDelMes(estado, mes), [estado, mes]);
 
   // La plata: todo `null` si quien mira no puede ver tarifas.
   const plata = useMemo(() => {
@@ -117,6 +126,8 @@ export function PantallaResumen({ alVerCilindros }: { alVerCilindros(filtro: Fil
       />
 
       {plata !== null && <DetalleDelMes mes={mes} resumen={plata.resumen} />}
+
+      {plata !== null && <VentasDelMes ventas={ventas} alAbrir={alAbrirCilindro} />}
 
       <div className="h-6" />
     </>

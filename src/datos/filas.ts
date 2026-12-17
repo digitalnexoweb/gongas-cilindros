@@ -17,6 +17,7 @@ import type {
   TipoCliente,
   TipoGas,
   TipoMovimiento,
+  Venta,
 } from '../dominio/tipos';
 
 export type Rol = 'admin' | 'operador';
@@ -64,6 +65,26 @@ export type FilaArriendo = {
   tipo_gas?: string | null;
   abierto_por?: string | null;
   cerrado_por?: string | null;
+  perdonado_desde?: string | null;
+};
+
+export type FilaVenta = {
+  id: string;
+  cilindro_id: string;
+  cliente_id: string;
+  fecha: string;
+  lote_id: string;
+  operador: string;
+  creado_en: string;
+  arriendo_id: string | null;
+  deshecha_operador: string | null;
+  deshecha_en: string | null;
+};
+
+export type FilaPrecioVenta = {
+  venta_id: string;
+  /** `numeric` puede llegar como número o como texto. */
+  precio: number | string;
 };
 
 export type FilaMovimiento = {
@@ -117,6 +138,10 @@ export type Filas = {
   textosAviso?: FilaTextosAviso | null;
   tiposGas?: TipoGas[];
   pesos?: { kg: number | string; activo: boolean }[];
+  /** Opcionales: los tests de antes de las ventas no los traen. */
+  ventas?: FilaVenta[];
+  /** Vacía para un empleado: la base no le entrega precios. */
+  preciosVenta?: FilaPrecioVenta[];
 };
 
 /**
@@ -163,7 +188,31 @@ export function armarEstado(filas: Filas, operador: string): EstadoApp {
     ...(a.tipo_gas === undefined ? {} : { tipoGas: a.tipo_gas }),
     ...(a.abierto_por === undefined ? {} : { abiertoPor: a.abierto_por }),
     ...(a.cerrado_por === undefined ? {} : { cerradoPor: a.cerrado_por }),
+    ...(a.perdonado_desde == null ? {} : { perdonadoDesde: fecha(a.perdonado_desde) }),
   }));
+
+  const precios = new Map((filas.preciosVenta ?? []).map((p) => [p.venta_id, Number(p.precio)]));
+
+  // Del más viejo al más nuevo, igual que los movimientos.
+  const ventas: Venta[] = [...(filas.ventas ?? [])]
+    .sort((a, b) =>
+      a.creado_en === b.creado_en ? a.id.localeCompare(b.id) : a.creado_en < b.creado_en ? -1 : 1,
+    )
+    .map((v) => ({
+      id: v.id,
+      cilindroId: v.cilindro_id,
+      clienteId: v.cliente_id,
+      fecha: fecha(v.fecha),
+      loteId: v.lote_id,
+      operador: v.operador,
+      creadoEn: v.creado_en,
+      // Sin fila de precio, `null`: "no lo puede ver". Nunca cero.
+      precio: precios.get(v.id) ?? null,
+      arriendoId: v.arriendo_id,
+      ...(v.deshecha_en === null
+        ? {}
+        : { deshecha: { operador: v.deshecha_operador ?? '', creadoEn: v.deshecha_en } }),
+    }));
 
   const anulaciones = new Map((filas.anulaciones ?? []).map((a) => [a.movimiento_id, a]));
 
@@ -219,6 +268,7 @@ export function armarEstado(filas: Filas, operador: string): EstadoApp {
     arriendos,
     movimientos,
     avisos,
+    ...(filas.ventas === undefined ? {} : { ventas }),
     ...(filas.tiposGas === undefined
       ? {}
       : { tiposGas: [...filas.tiposGas].sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre)) }),

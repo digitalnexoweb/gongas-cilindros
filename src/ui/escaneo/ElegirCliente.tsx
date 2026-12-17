@@ -9,9 +9,11 @@ import { FormularioCliente } from '../FormularioCliente';
 export function ElegirCliente({
   alElegir,
   alVolver,
+  titulo = '¿A qué cliente?',
 }: {
   alElegir(clienteId: string): void;
   alVolver(): void;
+  titulo?: string;
 }) {
   const { estado, altaCliente } = useEstado();
   const [busqueda, setBusqueda] = useState('');
@@ -36,7 +38,7 @@ export function ElegirCliente({
 
   return (
     <>
-      <Encabezado titulo="¿A qué cliente?" alVolver={alVolver}>
+      <Encabezado titulo={titulo} alVolver={alVolver}>
         <Buscador valor={busqueda} alCambiar={setBusqueda} marcador="Buscar cliente" />
       </Encabezado>
 

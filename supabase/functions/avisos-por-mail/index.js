@@ -15,9 +15,22 @@ function parseFechaISO(fecha) {
 	if (control.getUTCFullYear() !== anio || control.getUTCMonth() !== mes - 1 || control.getUTCDate() !== dia) throw new Error(`Fecha inexistente: "${fecha}".`);
 	return ms;
 }
+/** Convierte milisegundos a texto 'YYYY-MM-DD', siempre leyendo en UTC. */
+function aFechaISO(ms) {
+	const fecha = new Date(ms);
+	return `${String(fecha.getUTCFullYear()).padStart(4, "0")}-${String(fecha.getUTCMonth() + 1).padStart(2, "0")}-${String(fecha.getUTCDate()).padStart(2, "0")}`;
+}
 /** Días enteros entre dos fechas. Negativo si `hasta` es anterior a `desde`. */
 function diasEntre(desde, hasta) {
 	return Math.round((parseFechaISO(hasta) - parseFechaISO(desde)) / MS_POR_DIA);
+}
+/**
+* Corre una fecha `dias` hacia adelante, o hacia atrás si es negativo.
+* La usan los datos de demo de la sección 7, que se calculan como `hoy − N días`
+* y nunca se escriben fijos.
+*/
+function sumarDias(fecha, dias) {
+	return aFechaISO(parseFechaISO(fecha) + dias * MS_POR_DIA);
 }
 /**
 * Días que el cilindro estuvo en el cliente.
@@ -46,6 +59,16 @@ function tarifaDiaria(tarifaMensual) {
 function importeArriendo(dias, tarifaMensual) {
 	return Math.round(diasFacturables(dias) * tarifaDiaria(tarifaMensual));
 }
+/**
+* Los días que cuentan para el cargo. Son los transcurridos, salvo que el
+* cliente haya comprado el cilindro: ahí el reloj de la plata se corta el día
+* antes de `perdonadoDesde`, el primer día del mes de la venta. El reloj de los
+* días sigue mostrando todo lo que estuvo en el cliente.
+*/
+function diasCobrables(arriendo, dias) {
+	if (arriendo.perdonadoDesde == null) return dias;
+	return Math.min(dias, diasEntre(arriendo.fechaEntrega, sumarDias(arriendo.perdonadoDesde, -1)));
+}
 /** Estado del arriendo según la tabla de la sección 5. */
 function estadoArriendo(dias) {
 	if (dias > 60) return "generando_cargo";
@@ -59,11 +82,12 @@ function estadoArriendo(dias) {
 */
 function calcularArriendo(arriendo, tarifaMensual, hoy) {
 	const dias = diasTranscurridos(arriendo.fechaEntrega, arriendo.fechaDevolucion, hoy);
+	const cobrables = diasCobrables(arriendo, dias);
 	return {
 		dias,
-		diasFacturables: diasFacturables(dias),
+		diasFacturables: diasFacturables(cobrables),
 		tarifaDiaria: tarifaDiaria(tarifaMensual),
-		importe: importeArriendo(dias, tarifaMensual),
+		importe: importeArriendo(cobrables, tarifaMensual),
 		estado: estadoArriendo(dias),
 		abierto: arriendo.fechaDevolucion === null
 	};

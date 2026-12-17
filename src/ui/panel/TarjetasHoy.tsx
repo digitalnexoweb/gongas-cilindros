@@ -1,10 +1,10 @@
 import { formatearPesos } from '../../dominio/arriendo';
-import { coloresEstado, etiquetas, IconoEstado, type EstadoVisible } from '../ChipEstado';
+import { coloresEstado, etiquetas, IconoEstado } from '../ChipEstado';
 import { Reloj } from '../iconos';
 import type { FiltroInicial } from '../pantallas/filtroCilindros';
-import type { ConteoDeHoy } from './panel';
+import type { ConteoDeHoy, EstadoEnUso } from './panel';
 
-const ORDEN: EstadoVisible[] = ['stock', 'en_gracia', 'por_vencer', 'generando_cargo'];
+const ORDEN: EstadoEnUso[] = ['stock', 'en_gracia', 'por_vencer', 'generando_cargo'];
 
 /** Cuántos cilindros hay en cada estado. Cada tarjeta abre Cilindros con ese filtro. */
 export function TarjetasHoy({

@@ -239,7 +239,8 @@ export type TipoAviso =
   | 'serie_desconocida'
   | 'ya_en_otro_cliente'
   | 'ya_en_este_cliente'
-  | 'ya_en_stock';
+  | 'ya_en_stock'
+  | 'vendido';
 
 export type AvisoLote = {
   serie: string;
@@ -263,6 +264,8 @@ export function mensajeDeAviso(serie: string, tipo: TipoAviso): string {
       return `${serie} figuraba en otro cliente. Se cerró ese arriendo y se abrió el nuevo.`;
     case 'ya_en_stock':
       return `${serie} ya figuraba en stock. Se registró el movimiento igual.`;
+    case 'vendido':
+      return `${serie} está vendido. No se registró.`;
   }
 }
 
@@ -325,6 +328,12 @@ export function confirmarLote(estado: EstadoApp, orden: OrdenLote): ResultadoLot
     const cilindro = estado.cilindros.find((c) => c.serie === serie);
     if (cilindro === undefined) {
       avisos.push(armarAviso(serie, 'serie_desconocida'));
+      continue;
+    }
+
+    // Vendido ya no es de GONGAS: no entra a ningún lote (migración 0020).
+    if ((estado.ventas ?? []).some((v) => v.cilindroId === cilindro.id && v.deshecha === undefined)) {
+      avisos.push(armarAviso(serie, 'vendido'));
       continue;
     }
 

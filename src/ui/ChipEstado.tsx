@@ -1,13 +1,23 @@
 import type { ReactNode } from 'react';
 
 import type { EstadoArriendo } from '../dominio/arriendo';
+import type { VistaCilindro } from '../dominio/consultas';
 
-/** Los tres estados de la sección 5, más el stock, que no es un arriendo. */
-export type EstadoVisible = EstadoArriendo | 'stock';
+/** Los tres estados de la sección 5, más el stock y el vendido, que no son arriendos. */
+export type EstadoVisible = EstadoArriendo | 'stock' | 'vendido';
 
-/** Sin arriendo abierto no hay estado de arriendo: el cilindro está en stock. */
-export function estadoVisible(calculo: { estado: EstadoArriendo } | null): EstadoVisible {
+/**
+ * Sin arriendo abierto no hay estado de arriendo: el cilindro está en stock,
+ * salvo que se haya vendido.
+ */
+export function estadoVisible(calculo: { estado: EstadoArriendo } | null, vendido = false): EstadoVisible {
+  if (vendido) return 'vendido';
   return calculo?.estado ?? 'stock';
+}
+
+/** El estado de un cilindro tal como lo muestra la app. */
+export function estadoDe(vista: Pick<VistaCilindro, 'calculo' | 'ubicacion'>): EstadoVisible {
+  return estadoVisible(vista.calculo, vista.ubicacion.lugar === 'vendido');
 }
 
 export const etiquetas: Record<EstadoVisible, string> = {
@@ -15,6 +25,7 @@ export const etiquetas: Record<EstadoVisible, string> = {
   por_vencer: 'Por vencer',
   generando_cargo: 'Generando cargo',
   stock: 'En stock',
+  vendido: 'Vendido',
 };
 
 const clases: Record<EstadoVisible, string> = {
@@ -22,6 +33,7 @@ const clases: Record<EstadoVisible, string> = {
   en_gracia: 'bg-gracia-suave text-gracia border-gracia-borde',
   por_vencer: 'bg-vencer-suave text-vencer border-vencer-borde',
   generando_cargo: 'bg-cargo-suave text-cargo border-cargo-borde',
+  vendido: 'bg-fondo text-tinta-2 border-linea-fuerte',
 };
 
 /**
@@ -43,6 +55,13 @@ const iconos: Record<EstadoVisible, ReactNode> = {
     <>
       <circle cx="12" cy="12" r="9" />
       <path d="M12 7v5l3.5 2.5" />
+    </>
+  ),
+  // Etiqueta de precio: ya no es de GONGAS.
+  vendido: (
+    <>
+      <path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z" />
+      <path d="M7.5 7.5h.01" />
     </>
   ),
   // Triángulo de alerta: ya cuesta plata.

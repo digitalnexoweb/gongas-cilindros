@@ -2,8 +2,8 @@
  * Las lecturas derivadas del estado.
  *
  * Acá vive la regla de la sección 4: **la ubicación de un cilindro no se guarda,
- * se deduce**. Si tiene un arriendo abierto está en ese cliente; si no, está en
- * stock. Mientras nadie agregue un campo `ubicacion` al modelo, el estado y el
+ * se deduce**. Si tiene una venta vigente, está vendido; si tiene un arriendo
+ * abierto, está en ese cliente; si no, está en stock. Mientras nadie agregue un campo `ubicacion` al modelo, el estado y el
  * historial no se pueden contradecir.
  *
  * Está separado de `storage.ts` a propósito: el día del cambio a Supabase se
@@ -16,9 +16,34 @@ import {
   type CalculoArriendo,
   type FechaISO,
 } from './arriendo';
-import type { Arriendo, Cilindro, Cliente, EstadoApp, Movimiento } from './tipos';
+import type { Arriendo, Cilindro, Cliente, EstadoApp, Movimiento, Venta } from './tipos';
 
-export type Ubicacion = { lugar: 'stock' } | { lugar: 'cliente'; cliente: Cliente };
+export type Ubicacion =
+  | { lugar: 'stock' }
+  | { lugar: 'cliente'; cliente: Cliente }
+  /** Ya no es de GONGAS. `cliente` es `null` solo si el comprador no se encuentra. */
+  | { lugar: 'vendido'; cliente: Cliente | null; venta: Venta };
+
+/** La venta sin deshacer de ese cilindro, si tiene. */
+export function ventaVigenteDe(estado: EstadoApp, cilindroId: string): Venta | null {
+  return (estado.ventas ?? []).find((v) => v.cilindroId === cilindroId && v.deshecha === undefined) ?? null;
+}
+
+/** Todas las ventas de ese cilindro, también las deshechas, de la más nueva a la más vieja. */
+export function ventasDelCilindro(estado: EstadoApp, cilindroId: string): Venta[] {
+  return (estado.ventas ?? [])
+    .filter((v) => v.cilindroId === cilindroId)
+    .sort((a, b) =>
+      a.fecha !== b.fecha ? (a.fecha < b.fecha ? 1 : -1) : a.creadoEn < b.creadoEn ? 1 : a.creadoEn > b.creadoEn ? -1 : 0,
+    );
+}
+
+/** Lo que compró ese cliente y sigue vigente, de lo más nuevo a lo más viejo. */
+export function comprasDe(estado: EstadoApp, clienteId: string): Venta[] {
+  return (estado.ventas ?? [])
+    .filter((v) => v.clienteId === clienteId && v.deshecha === undefined)
+    .sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : a.creadoEn < b.creadoEn ? 1 : -1));
+}
 
 /** El arriendo sin devolver de ese cilindro, si hay alguno. */
 export function arriendoAbiertoDe(estado: EstadoApp, cilindroId: string): Arriendo | null {
@@ -29,6 +54,9 @@ export function arriendoAbiertoDe(estado: EstadoApp, cilindroId: string): Arrien
 
 /** Dónde está el cilindro, deducido del arriendo abierto. Nunca de un campo. */
 export function ubicacionDe(estado: EstadoApp, cilindroId: string): Ubicacion {
+  const venta = ventaVigenteDe(estado, cilindroId);
+  if (venta !== null) return { lugar: 'vendido', cliente: clientePorId(estado, venta.clienteId), venta };
+
   const abierto = arriendoAbiertoDe(estado, cilindroId);
   if (abierto === null) return { lugar: 'stock' };
 
@@ -39,7 +67,7 @@ export function ubicacionDe(estado: EstadoApp, cilindroId: string): Ubicacion {
 }
 
 export function estaEnStock(estado: EstadoApp, cilindroId: string): boolean {
-  return arriendoAbiertoDe(estado, cilindroId) === null;
+  return arriendoAbiertoDe(estado, cilindroId) === null && ventaVigenteDe(estado, cilindroId) === null;
 }
 
 export function cilindroPorSerie(estado: EstadoApp, serie: string): Cilindro | null {
@@ -88,7 +116,7 @@ export type CalculoVisible = Omit<CalculoArriendo, 'tarifaDiaria' | 'importe'> &
 };
 
 export function calcularVisible(
-  arriendo: Pick<Arriendo, 'fechaEntrega' | 'fechaDevolucion'>,
+  arriendo: Pick<Arriendo, 'fechaEntrega' | 'fechaDevolucion' | 'perdonadoDesde'>,
   tarifaMensual: number | null,
   hoy: FechaISO,
 ): CalculoVisible {
@@ -193,6 +221,7 @@ export function sePuedeDeshacer(estado: EstadoApp, movimientoId: string): true |
   const movimiento = estado.movimientos.find((m) => m.id === movimientoId);
   if (movimiento === undefined) return 'Ese movimiento no existe.';
   if (movimiento.deshecho !== undefined) return 'Ya se deshizo.';
+  if (ventaVigenteDe(estado, movimiento.cilindroId) !== null) return 'Está vendido: primero hay que deshacer la venta.';
 
   if (ultimoMovimientoDe(estado, movimiento.cilindroId)?.id !== movimientoId) return 'Tuvo otro movimiento después: hay que deshacer ese primero.';
 
@@ -235,6 +264,7 @@ export function alDeshacer(estado: EstadoApp, movimientoId: string): string {
  * Sus movimientos deshechos no cuentan: se borran con él.
  */
 export function sePuedeBorrarCliente(estado: EstadoApp, clienteId: string): true | string {
+  if (comprasDe(estado, clienteId).length > 0) return 'Compró cilindros: no se puede borrar sin perder su historia.';
   const arriendos = estado.arriendos.filter((a) => a.clienteId === clienteId);
   if (arriendos.some((a) => a.fechaDevolucion === null)) return 'Tiene cilindros en su poder: no se puede borrar.';
 
@@ -251,6 +281,7 @@ export function sePuedeBorrarCliente(estado: EstadoApp, clienteId: string): true
  * regla que aplica la base (migración 0018): solo uno sin historia real.
  */
 export function sePuedeBorrarCilindro(estado: EstadoApp, cilindroId: string): true | string {
+  if (ventaVigenteDe(estado, cilindroId) !== null) return 'Está vendido: no se puede borrar sin perder su historia.';
   const arriendos = estado.arriendos.filter((a) => a.cilindroId === cilindroId);
   if (arriendos.some((a) => a.fechaDevolucion === null)) return 'Está en un cliente: no se puede borrar.';
 

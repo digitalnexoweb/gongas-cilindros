@@ -177,7 +177,9 @@ function Armazon() {
             <PantallaClientes alAbrir={(id) => abrir({ tipo: 'cliente', id })} />
           )}
           {pestana === 'avisos' && <PantallaAvisos />}
-          {pestana === 'resumen' && <PantallaResumen alVerCilindros={verCilindros} />}
+          {pestana === 'resumen' && (
+            <PantallaResumen alVerCilindros={verCilindros} alAbrirCilindro={(id) => abrir({ tipo: 'cilindro', id })} />
+          )}
         </>
       )}
 

@@ -4,7 +4,7 @@ import { vistaCilindros, type VistaCilindro } from '../../dominio/consultas';
 import { useEstado } from '../../estado/ProveedorEstado';
 import { nombreKilos } from '../../dominio/tipos';
 import { Buscador } from '../Buscador';
-import { ChipEstado, estadoVisible } from '../ChipEstado';
+import { ChipEstado, estadoDe } from '../ChipEstado';
 import { Encabezado } from '../Encabezado';
 import { Importe } from '../Importe';
 import { filtrarCilindros, opcionesDeFiltro, type FiltroEstado, type FiltroInicial } from './filtroCilindros';
@@ -15,7 +15,8 @@ const filtros: { id: FiltroEstado; etiqueta: string }[] = [
   { id: 'en_gracia', etiqueta: 'En gracia' },
   { id: 'por_vencer', etiqueta: 'Por vencer' },
   { id: 'generando_cargo', etiqueta: 'Generando cargo' },
-  // Los dados de baja no se mezclan con los demás: solo aparecen con este filtro.
+  // Los vendidos y los dados de baja no se mezclan con los demás: solo aparecen con su filtro.
+  { id: 'vendido', etiqueta: 'Vendidos' },
   { id: 'de_baja', etiqueta: 'De baja' },
 ];
 
@@ -35,7 +36,10 @@ export function PantallaCilindros({
   const [kg, setKg] = useState<number | null>(filtroInicial.kg ?? null);
 
   const todas = useMemo(() => vistaCilindros(estado, hoy), [estado, hoy]);
-  const enUso = useMemo(() => todas.filter((v) => v.cilindro.activo), [todas]);
+  const enUso = useMemo(
+    () => todas.filter((v) => v.cilindro.activo && v.ubicacion.lugar !== 'vendido'),
+    [todas],
+  );
 
   const opciones = useMemo(() => opcionesDeFiltro(todas), [todas]);
 
@@ -51,7 +55,9 @@ export function PantallaCilindros({
         bajada={
           filtro === 'de_baja'
             ? `${visibles.length} dados de baja`
-            : visibles.length === enUso.length
+            : filtro === 'vendido'
+              ? `${visibles.length} vendidos`
+              : visibles.length === enUso.length
               ? `${enUso.length} en total`
               : `${visibles.length} de ${enUso.length}`
         }
@@ -141,7 +147,12 @@ function FilaCilindro({
 }) {
   const { cilindro, ubicacion, calculo } = vista;
 
-  const donde = ubicacion.lugar === 'cliente' ? `En ${ubicacion.cliente.nombre}` : 'En stock';
+  const donde =
+    ubicacion.lugar === 'cliente'
+      ? `En ${ubicacion.cliente.nombre}`
+      : ubicacion.lugar === 'vendido'
+        ? `A ${ubicacion.cliente?.nombre ?? '—'}`
+        : 'En stock';
   const detalle = [
     nombreKilos(cilindro.kg),
     cilindro.tipoGas,
@@ -157,7 +168,7 @@ function FilaCilindro({
     >
       <div className="flex items-center justify-between gap-3">
         <span className="font-mono text-base font-semibold">{cilindro.serie}</span>
-        <ChipEstado estado={estadoVisible(calculo)} />
+        <ChipEstado estado={estadoDe(vista)} />
       </div>
 
       <div className="mt-1 flex items-baseline justify-between gap-3">

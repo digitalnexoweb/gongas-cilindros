@@ -8,16 +8,18 @@ import { type FechaISO } from '../../dominio/arriendo';
 import type { VistaCilindro } from '../../dominio/consultas';
 import { primerDiaDelMes, ultimoDiaDelMes, type Mes } from '../../dominio/resumen';
 import type { EstadoApp } from '../../dominio/tipos';
-import { estadoVisible, type EstadoVisible } from '../ChipEstado';
+import { estadoDe, type EstadoVisible } from '../ChipEstado';
 import { enMontevideo } from '../hora';
 
-export type ConteoDeHoy = Record<EstadoVisible, number> & {
-  /** Los que están en uso: sin los dados de baja. */
+export type EstadoEnUso = Exclude<EstadoVisible, 'vendido'>;
+
+export type ConteoDeHoy = Record<EstadoEnUso, number> & {
+  /** Los que están en uso: sin los dados de baja ni los vendidos. */
   total: number;
   enClientes: number;
 };
 
-/** Cuántos cilindros hay en cada estado. Los dados de baja no cuentan. */
+/** Cuántos cilindros hay en cada estado. Los dados de baja y los vendidos no cuentan. */
 export function conteoDeHoy(vistas: VistaCilindro[]): ConteoDeHoy {
   const conteo: ConteoDeHoy = {
     total: 0,
@@ -30,7 +32,8 @@ export function conteoDeHoy(vistas: VistaCilindro[]): ConteoDeHoy {
 
   for (const v of vistas) {
     if (!v.cilindro.activo) continue;
-    const estado = estadoVisible(v.calculo);
+    const estado = estadoDe(v);
+    if (estado === 'vendido') continue;
     conteo.total += 1;
     conteo[estado] += 1;
     if (estado !== 'stock') conteo.enClientes += 1;
@@ -45,8 +48,8 @@ export type FilaStock = { gas: string; kg: number; enStock: number; enClientes: 
 export function stockPorGasYPeso(vistas: VistaCilindro[]): FilaStock[] {
   const filas = new Map<string, FilaStock>();
 
-  for (const { cilindro, calculo } of vistas) {
-    if (!cilindro.activo) continue;
+  for (const { cilindro, calculo, ubicacion } of vistas) {
+    if (!cilindro.activo || ubicacion.lugar === 'vendido') continue;
     const clave = `${cilindro.tipoGas.toLowerCase()}|${cilindro.kg}`;
     const fila = filas.get(clave) ?? { gas: cilindro.tipoGas, kg: cilindro.kg, enStock: 0, enClientes: 0 };
     if (calculo === null) fila.enStock += 1;

@@ -4,7 +4,7 @@
  */
 
 import type { VistaCilindro } from '../../dominio/consultas';
-import { estadoVisible, type EstadoVisible } from '../ChipEstado';
+import { estadoDe, type EstadoVisible } from '../ChipEstado';
 
 export type FiltroEstado = 'todos' | EstadoVisible | 'de_baja';
 
@@ -24,13 +24,18 @@ export type FiltroInicial = Partial<Pick<FiltroCilindros, 'estado' | 'gas' | 'kg
 export function filtrarCilindros(vistas: VistaCilindro[], filtro: FiltroCilindros): VistaCilindro[] {
   const texto = filtro.texto.trim().toLowerCase();
 
-  return vistas.filter(({ cilindro, calculo }) => {
-    // Los dados de baja no se mezclan con los demás: solo aparecen con su filtro.
+  return vistas.filter((vista) => {
+    const { cilindro } = vista;
+    const estado = estadoDe(vista);
+    // Los dados de baja y los vendidos no se mezclan con los demás: solo
+    // aparecen con su filtro.
     if (filtro.estado === 'de_baja') {
       if (cilindro.activo) return false;
+    } else if (filtro.estado === 'vendido') {
+      if (estado !== 'vendido') return false;
     } else {
-      if (!cilindro.activo) return false;
-      if (filtro.estado !== 'todos' && estadoVisible(calculo) !== filtro.estado) return false;
+      if (!cilindro.activo || estado === 'vendido') return false;
+      if (filtro.estado !== 'todos' && estado !== filtro.estado) return false;
     }
 
     if (filtro.gas !== null && cilindro.tipoGas.toLowerCase() !== filtro.gas.toLowerCase()) return false;

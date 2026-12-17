@@ -14,7 +14,7 @@ import {
   tarifaDiaria,
   type FechaISO,
 } from './arriendo';
-import type { Arriendo, Cliente, EstadoApp } from './tipos';
+import { nombreKilos, type Arriendo, type Cilindro, type Cliente, type EstadoApp, type Venta } from './tipos';
 
 /** Un mes, como texto `YYYY-MM`. */
 export type Mes = string;
@@ -94,12 +94,15 @@ export function nombreDelMes(mes: Mes): string {
  * cronológico y no hay que convertir nada.
  */
 export function diasFacturablesEnMes(
-  arriendo: Pick<Arriendo, 'fechaEntrega' | 'fechaDevolucion'>,
+  arriendo: Pick<Arriendo, 'fechaEntrega' | 'fechaDevolucion' | 'perdonadoDesde'>,
   mes: Mes,
   hoy: FechaISO,
 ): number {
   const inicioDelCargo = sumarDias(arriendo.fechaEntrega, DIAS_GRACIA + 1);
-  const finDelArriendo = arriendo.fechaDevolucion ?? hoy;
+  const devolucion = arriendo.fechaDevolucion ?? hoy;
+  // Si el cliente compró el cilindro, el cargo termina el día antes del mes de la venta.
+  const finDelPerdon = arriendo.perdonadoDesde == null ? null : sumarDias(arriendo.perdonadoDesde, -1);
+  const finDelArriendo = finDelPerdon !== null && finDelPerdon < devolucion ? finDelPerdon : devolucion;
 
   const primero = primerDiaDelMes(mes);
   const ultimo = ultimoDiaDelMes(mes);
@@ -112,7 +115,7 @@ export function diasFacturablesEnMes(
 
 /** El importe devengado por ese arriendo en ese mes, en pesos enteros. */
 export function importeEnMes(
-  arriendo: Pick<Arriendo, 'fechaEntrega' | 'fechaDevolucion'>,
+  arriendo: Pick<Arriendo, 'fechaEntrega' | 'fechaDevolucion' | 'perdonadoDesde'>,
   tarifaMensual: number,
   mes: Mes,
   hoy: FechaISO,
@@ -276,7 +279,7 @@ export function empiezanACobrar(
 export function mesesConMovimiento(estado: EstadoApp, hoy: FechaISO): Mes[] {
   const mesActual = mesDe(hoy);
 
-  const masVieja = estado.movimientos.reduce<FechaISO | null>(
+  const masVieja = [...estado.movimientos, ...(estado.ventas ?? [])].reduce<FechaISO | null>(
     (menor, m) => (menor === null || m.fecha < menor ? m.fecha : menor),
     null,
   );
@@ -291,6 +294,47 @@ export function mesesConMovimiento(estado: EstadoApp, hoy: FechaISO): Mes[] {
   }
 
   return meses.reverse();
+}
+
+// ──────────────────────────────────────────────────────────── Ventas
+
+export type FilaVenta = {
+  venta: Venta;
+  cilindro: Cilindro;
+  cliente: Cliente;
+};
+
+export type VentasDelMes = {
+  mes: Mes;
+  /** Por fecha, de la más vieja a la más nueva. */
+  filas: FilaVenta[];
+  /** `null` si quien mira no puede ver precios. */
+  total: number | null;
+};
+
+/** Las ventas vigentes del mes: las deshechas no cuentan. */
+export function ventasDelMes(estado: EstadoApp, mes: Mes): VentasDelMes {
+  const filas: FilaVenta[] = [];
+
+  for (const venta of estado.ventas ?? []) {
+    if (venta.deshecha !== undefined || mesDe(venta.fecha) !== mes) continue;
+    const cilindro = estado.cilindros.find((c) => c.id === venta.cilindroId);
+    const cliente = estado.clientes.find((c) => c.id === venta.clienteId);
+    if (cilindro === undefined || cliente === undefined) continue;
+    filas.push({ venta, cilindro, cliente });
+  }
+
+  filas.sort((a, b) =>
+    a.venta.fecha !== b.venta.fecha
+      ? a.venta.fecha < b.venta.fecha ? -1 : 1
+      : a.venta.creadoEn < b.venta.creadoEn ? -1 : a.venta.creadoEn > b.venta.creadoEn ? 1 : a.cilindro.serie.localeCompare(b.cilindro.serie),
+  );
+
+  const total = filas.some((f) => f.venta.precio === null)
+    ? null
+    : filas.reduce((suma, f) => suma + (f.venta.precio ?? 0), 0);
+
+  return { mes, filas, total };
 }
 
 // ──────────────────────────────────────────────────────────── CSV
@@ -325,4 +369,31 @@ export function csvDelResumen(resumen: ResumenMensual): string {
 
 export function nombreArchivoCSV(mes: Mes): string {
   return `gongas-resumen-${mes}.csv`;
+}
+
+/** Fecha como la lee Excel en Uruguay: DD/MM/AAAA. */
+function fechaParaCSV(fecha: FechaISO): string {
+  return `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}/${fecha.slice(0, 4)}`;
+}
+
+/** Solo con precios: quien no los ve no exporta ventas. */
+export function csvDeVentas(ventas: VentasDelMes & { total: number }): string {
+  const lineas = [
+    ['Fecha', 'Serie', 'Peso', 'Gas', 'Cliente', 'Precio'],
+    ...ventas.filas.map((f) => [
+      fechaParaCSV(f.venta.fecha),
+      f.cilindro.serie,
+      nombreKilos(f.cilindro.kg),
+      f.cilindro.tipoGas,
+      f.cliente.nombre,
+      f.venta.precio ?? '',
+    ]),
+    ['TOTAL', '', '', '', '', ventas.total],
+  ];
+
+  return lineas.map((fila) => fila.map(campo).join(SEPARADOR)).join('\r\n');
+}
+
+export function nombreArchivoVentasCSV(mes: Mes): string {
+  return `gongas-ventas-${mes}.csv`;
 }

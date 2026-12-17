@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 
-import { formatearFecha } from '../../dominio/arriendo';
-import { sePuedeBorrarCliente, ultimoMovimientoDe, vistaClientes } from '../../dominio/consultas';
+import { formatearFecha, formatearPesos } from '../../dominio/arriendo';
+import { cilindroPorId, comprasDe, sePuedeBorrarCliente, ultimoMovimientoDe, vistaClientes } from '../../dominio/consultas';
 import { useEstado } from '../../estado/ProveedorEstado';
 import { ChipEstado, estadoVisible } from '../ChipEstado';
 import { Bloque, Dato } from '../Dato';
@@ -60,6 +60,7 @@ export function FichaCliente({ clienteId, alVolver }: { clienteId: string; alVol
   }
 
   const { cliente, cilindros, total } = vista;
+  const compras = comprasDe(estado, clienteId);
 
   return (
     <>
@@ -132,6 +133,28 @@ export function FichaCliente({ clienteId, alVolver }: { clienteId: string; alVol
             <span className="text-base font-semibold">Total acumulado</span>
             <Importe valor={total} grande />
           </div>
+        )}
+
+        {compras.length > 0 && (
+          <Bloque titulo={`Compró · ${compras.length}`}>
+            {compras.map((venta) => {
+              const cilindro = cilindroPorId(estado, venta.cilindroId);
+              return (
+                <div key={venta.id} className="flex items-baseline justify-between gap-3 px-4 py-3.5">
+                  <span className="min-w-0">
+                    <span className="block font-mono text-base font-semibold">{cilindro?.serie ?? '—'}</span>
+                    <span className="block truncate text-sm text-slate-500">
+                      {cilindro !== null && `${nombreKilos(cilindro.kg)} · ${cilindro.tipoGas} · `}
+                      {formatearFecha(venta.fecha)}
+                    </span>
+                  </span>
+                  {venta.precio !== null && (
+                    <span className="shrink-0 text-base font-semibold tabular-nums">{formatearPesos(venta.precio)}</span>
+                  )}
+                </div>
+              );
+            })}
+          </Bloque>
         )}
       </div>
 

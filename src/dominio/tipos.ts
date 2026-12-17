@@ -76,6 +76,31 @@ export type Arriendo = {
   abiertoPor?: string | null;
   /** El movimiento que lo cerró: una devolución o una entrega a otro cliente. */
   cerradoPor?: string | null;
+  /**
+   * Si el cliente compró el cilindro que tenía arrendado: el primer día del mes
+   * de la venta. Desde ahí el arriendo no genera cargo; lo de antes se cobra.
+   */
+  perdonadoDesde?: FechaISO | null;
+};
+
+/**
+ * Un cilindro vendido: deja de ser de GONGAS. Una venta deshecha no se borra,
+ * queda marcada, igual que un movimiento deshecho.
+ */
+export type Venta = {
+  id: string;
+  cilindroId: string;
+  clienteId: string;
+  fecha: FechaISO;
+  /** Las que se vendieron juntas, en un mismo lote. */
+  loteId: string;
+  operador: string;
+  creadoEn: string;
+  /** `null` si quien mira no puede ver precios: no es lo mismo que cero. */
+  precio: number | null;
+  /** El arriendo que cerró, si el cilindro estaba en ese mismo cliente. */
+  arriendoId: string | null;
+  deshecha?: { operador: string; creadoEn: string };
 };
 
 export type TipoMovimiento = 'entrega' | 'devolucion';
@@ -157,6 +182,8 @@ export type EstadoApp = {
   tiposGas?: TipoGas[];
   /** Los pesos que se pueden elegir. Solo vienen de la base. */
   pesos?: Peso[];
+  /** Solo vienen de la base. La demo no vende. */
+  ventas?: Venta[];
 };
 
 export type TipoGas = {

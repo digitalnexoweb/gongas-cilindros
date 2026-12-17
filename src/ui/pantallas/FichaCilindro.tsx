@@ -7,11 +7,14 @@ import {
   cilindroPorId,
   clientePorId,
   historialDe,
+  ventasDelCilindro,
   vistaCilindro,
 } from '../../dominio/consultas';
 import { useEstado } from '../../estado/ProveedorEstado';
-import type { EstadoApp } from '../../dominio/tipos';
-import { ChipEstado, estadoVisible } from '../ChipEstado';
+import type { EstadoApp, Venta } from '../../dominio/tipos';
+import { ChipEstado, estadoDe } from '../ChipEstado';
+import { claseBotonSecundario } from '../Formulario';
+import { VenderCilindro } from '../VenderCilindro';
 import { BotonEditar } from '../BotonEditar';
 import { Bloque, Dato } from '../Dato';
 import { EditarCilindro } from '../EditarCilindro';
@@ -30,6 +33,7 @@ export function FichaCilindro({
 }) {
   const { estado, hoy, perfil } = useEstado();
   const [editando, setEditando] = useState(false);
+  const [vendiendo, setVendiendo] = useState(false);
   const cilindro = cilindroPorId(estado, cilindroId);
 
   if (cilindro === null) {
@@ -43,6 +47,9 @@ export function FichaCilindro({
 
   const vista = vistaCilindro(estado, cilindro, hoy);
   const historial = historialDe(estado, cilindro.id);
+  const ventas = ventasDelCilindro(estado, cilindro.id);
+  const esAdmin = perfil.rol === 'admin';
+  const vendido = vista.ubicacion.lugar === 'vendido' ? vista.ubicacion : null;
   // Del más nuevo al más viejo, como el historial.
   const avisos = (estado.avisos ?? []).filter((a) => a.cilindroId === cilindro.id).reverse();
 
@@ -51,11 +58,14 @@ export function FichaCilindro({
       <EditarCilindro
         cilindro={cilindro}
         enUnCliente={vista.ubicacion.lugar === 'cliente'}
+        vendido={vendido !== null}
         alVolver={() => setEditando(false)}
         alBorrar={alVolver}
       />
     );
   }
+
+  if (vendiendo) return <VenderCilindro cilindro={cilindro} alVolver={() => setVendiendo(false)} />;
 
   // En stock, el último arriendo cerrado es lo que muestra el reloj detenido.
   const ultimoCerrado =
@@ -69,10 +79,14 @@ export function FichaCilindro({
         titulo={cilindro.serie}
         bajada={cilindro.tipoGas}
         alVolver={alVolver}
-        accion={perfil.rol === 'admin' ? <BotonEditar alTocar={() => setEditando(true)} /> : undefined}
+        accion={esAdmin ? <BotonEditar alTocar={() => setEditando(true)} /> : undefined}
       />
 
       <div className="pb-4">
+        {vendido !== null && (
+          <CartelVendido venta={vendido.venta} comprador={vendido.cliente?.nombre ?? '—'} puedeDeshacer={esAdmin} />
+        )}
+
         {!cilindro.activo && (
           <p className="mx-4 mt-4 rounded-xl border border-vencer-borde bg-vencer-suave p-3 text-sm font-semibold text-vencer">
             Dado de baja. Queda con su historial, pero no debería volver a entregarse.
@@ -81,14 +95,18 @@ export function FichaCilindro({
 
         <Bloque titulo="Dónde está">
           <Dato etiqueta="Ubicación">
-            {vista.ubicacion.lugar === 'cliente' ? vista.ubicacion.cliente.nombre : 'En stock'}
+            {vista.ubicacion.lugar === 'cliente'
+              ? vista.ubicacion.cliente.nombre
+              : vista.ubicacion.lugar === 'vendido'
+                ? `Vendido a ${vista.ubicacion.cliente?.nombre ?? '—'}`
+                : 'En stock'}
           </Dato>
           {vista.arriendo !== null && vista.arriendo.tipoGas != null && (
             <Dato etiqueta="Salió con">{vista.arriendo.tipoGas}</Dato>
           )}
 
           <Dato etiqueta="Estado">
-            <ChipEstado estado={estadoVisible(vista.calculo)} />
+            <ChipEstado estado={estadoDe(vista)} />
           </Dato>
 
           {vista.arriendo !== null && vista.calculo !== null && (
@@ -104,6 +122,14 @@ export function FichaCilindro({
             </>
           )}
         </Bloque>
+
+        {esAdmin && vendido === null && cilindro.activo && (
+          <div className="px-4 pt-4">
+            <button type="button" onClick={() => setVendiendo(true)} className={claseBotonSecundario}>
+              {vista.ubicacion.lugar === 'cliente' ? `Vender a ${vista.ubicacion.cliente.nombre}` : 'Vender este cilindro'}
+            </button>
+          </div>
+        )}
 
         <Bloque titulo="El cilindro">
           <Dato etiqueta="Serie">
@@ -133,7 +159,9 @@ export function FichaCilindro({
               {clientePorId(estado, ultimoCerrado.clienteId)?.nombre ?? '—'}
             </Dato>
             <Dato etiqueta="Entregado">{formatearFecha(ultimoCerrado.fechaEntrega)}</Dato>
-            <Dato etiqueta="Devuelto">{formatearFecha(ultimoCerrado.fechaDevolucion)}</Dato>
+            <Dato etiqueta={ultimoCerrado.perdonadoDesde == null ? 'Devuelto' : 'Cerrado por la venta'}>
+              {formatearFecha(ultimoCerrado.fechaDevolucion)}
+            </Dato>
             <Dato etiqueta="Días">
               {calcularVisible(ultimoCerrado, cilindro.tarifaMensual, hoy).dias}
             </Dato>
@@ -167,17 +195,148 @@ export function FichaCilindro({
           </Bloque>
         )}
 
-        <Bloque titulo={`Historial · ${historial.length} movimientos`}>
-          {historial.length === 0 ? (
+        <Bloque titulo={`Historial · ${historial.length + ventas.length} movimientos`}>
+          {historial.length + ventas.length === 0 ? (
             <p className="px-4 py-6 text-center text-sm text-slate-500">Todavía sin movimientos.</p>
           ) : (
-            historial.map((movimiento) => (
-              <Movimiento key={movimiento.id} movimiento={movimiento} estado={estado} />
-            ))
+            conVentas(historial, ventas).map((fila) =>
+              fila.tipo === 'venta' ? (
+                <FilaVentaHistorial key={fila.venta.id} venta={fila.venta} estado={estado} />
+              ) : (
+                <Movimiento key={fila.movimiento.id} movimiento={fila.movimiento} estado={estado} />
+              ),
+            )
           )}
         </Bloque>
       </div>
     </>
+  );
+}
+
+type FilaHistorial =
+  | { tipo: 'movimiento'; movimiento: ReturnType<typeof historialDe>[number] }
+  | { tipo: 'venta'; venta: Venta };
+
+/**
+ * Las ventas entran al historial en su fecha, del más nuevo al más viejo. El
+ * mismo día, la venta va arriba: siempre es lo último que le pasó al cilindro.
+ */
+function conVentas(historial: ReturnType<typeof historialDe>, ventas: Venta[]): FilaHistorial[] {
+  const filas: FilaHistorial[] = [];
+  let i = 0;
+  for (const movimiento of historial) {
+    while (i < ventas.length && (ventas[i]?.fecha ?? '') >= movimiento.fecha) {
+      const venta = ventas[i];
+      if (venta !== undefined) filas.push({ tipo: 'venta', venta });
+      i += 1;
+    }
+    filas.push({ tipo: 'movimiento', movimiento });
+  }
+  for (; i < ventas.length; i += 1) {
+    const venta = ventas[i];
+    if (venta !== undefined) filas.push({ tipo: 'venta', venta });
+  }
+  return filas;
+}
+
+function FilaVentaHistorial({ venta, estado }: { venta: Venta; estado: EstadoApp }) {
+  const deshecha = venta.deshecha;
+  const cuandoDeshecha = deshecha === undefined ? null : enMontevideo(deshecha.creadoEn);
+
+  return (
+    <div className={`px-4 py-3 ${deshecha === undefined ? '' : 'bg-fondo'}`}>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className={`text-sm font-semibold ${deshecha === undefined ? 'text-tinta' : 'text-tinta-2 line-through'}`}>
+          Venta{venta.precio !== null && ` · ${formatearPesos(venta.precio)}`}
+        </span>
+        <span className="shrink-0 text-sm tabular-nums text-slate-500">{formatearFecha(venta.fecha)}</span>
+      </div>
+      <p className="mt-0.5 truncate text-sm text-slate-500">
+        A {clientePorId(estado, venta.clienteId)?.nombre ?? '—'} · {venta.operador}
+      </p>
+      {deshecha !== undefined && (
+        <p className="mt-0.5 text-sm font-semibold text-tinta-2">
+          Deshecha por {deshecha.operador}
+          {cuandoDeshecha !== null && ` · ${formatearFecha(cuandoDeshecha.fecha)} ${cuandoDeshecha.hora}`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Arriba de la ficha de un vendido: a quién, cuándo, por cuánto, y deshacer. */
+function CartelVendido({
+  venta,
+  comprador,
+  puedeDeshacer,
+}: {
+  venta: Venta;
+  comprador: string;
+  puedeDeshacer: boolean;
+}) {
+  const { deshacerVenta } = useEstado();
+  const [confirmando, setConfirmando] = useState(false);
+  const [deshaciendo, setDeshaciendo] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function deshacer() {
+    if (deshaciendo) return;
+    setDeshaciendo(true);
+    setError(null);
+    deshacerVenta(venta.id)
+      .catch((falla: unknown) => setError(falla instanceof Error ? falla.message : 'No se pudo deshacer la venta.'))
+      .finally(() => {
+        setDeshaciendo(false);
+        setConfirmando(false);
+      });
+  }
+
+  return (
+    <div className="mx-4 mt-4 rounded-xl border border-linea-fuerte bg-white p-3">
+      <p className="text-sm font-semibold">
+        Vendido a {comprador} el {formatearFecha(venta.fecha)}
+        {venta.precio !== null && ` por ${formatearPesos(venta.precio)}`}.
+      </p>
+      <p className="mt-0.5 text-sm text-tinta-2">Ya no es de GONGAS: no se entrega ni se recibe.</p>
+
+      {puedeDeshacer &&
+        (confirmando ? (
+          <div className="mt-3 space-y-2">
+            <p className="text-sm font-semibold">
+              {venta.arriendoId === null
+                ? '¿Deshacer la venta? Vuelve al stock.'
+                : `¿Deshacer la venta? Vuelve a ${comprador} con su arriendo abierto.`}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setConfirmando(false)} className={claseBotonSecundario}>
+                No
+              </button>
+              <button
+                type="button"
+                onClick={deshacer}
+                disabled={deshaciendo}
+                className="h-[50px] w-full rounded-[15px] bg-tinta text-base font-bold text-white disabled:opacity-60"
+              >
+                {deshaciendo ? 'Deshaciendo…' : 'Sí, deshacer'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmando(true)}
+            className="mt-2 h-11 rounded-xl px-1 text-sm font-semibold text-marca active:bg-fondo"
+          >
+            Deshacer venta
+          </button>
+        ))}
+
+      {error !== null && (
+        <p role="alert" className="mt-2 text-sm text-cargo">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 

@@ -13,6 +13,7 @@ import { Comprobante } from '../escaneo/Comprobante';
 import { ElegirCliente } from '../escaneo/ElegirCliente';
 import { ultimosLotes, type LoteReciente } from '../escaneo/ultimosLotes';
 import { DeshacerLote } from '../escaneo/DeshacerLote';
+import { VentaPorLote } from '../escaneo/VentaPorLote';
 import { Visor } from '../escaneo/Visor';
 import { Adelante, Alerta, Atras, Cruz, FlechaDerecha, FlechaIzquierda, Tilde } from '../iconos';
 import { ElegirKilos, pesosActivos } from '../ElegirKilos';
@@ -21,6 +22,7 @@ import { paraCobrar } from '../paraCobrar';
 type Paso =
   | { nombre: 'modo' }
   | { nombre: 'cliente' }
+  | { nombre: 'venta' }
   | { nombre: 'escaneando'; tipo: TipoMovimiento; clienteId: string | null }
   | {
       nombre: 'comprobante';
@@ -53,6 +55,11 @@ function evaluar(
 
   const base = { serie, conocido: true, kg: cilindro.kg, tipoGas: cilindro.tipoGas };
   const ubicacion = ubicacionDe(estado, cilindro.id);
+
+  // Vendido ya no es de GONGAS: la base lo saltea al grabar.
+  if (ubicacion.lugar === 'vendido') {
+    return { ...base, aviso: `Vendido a ${ubicacion.cliente?.nombre ?? 'un cliente'}: no se va a registrar` };
+  }
 
   // Avisa, no bloquea: si lo tienen en la mano, la realidad del depósito manda.
   if (!cilindro.activo && tipo === 'entrega') return { ...base, aviso: 'Está dado de baja' };
@@ -206,6 +213,10 @@ export function PantallaEscaneo({
     }
   }
 
+  if (paso.nombre === 'venta') {
+    return <VentaPorLote alTerminar={() => setPaso({ nombre: 'modo' })} alCambiarFlujo={alCambiarFlujo} />;
+  }
+
   if (paso.nombre === 'modo') {
     return (
       <Inicio
@@ -214,6 +225,7 @@ export function PantallaEscaneo({
         nombre={perfil.nombre}
         alEntregar={() => empezar('entrega')}
         alRecibir={() => empezar('devolucion')}
+        alVender={perfil.rol === 'admin' ? () => setPaso({ nombre: 'venta' }) : null}
         alAbrirAjustes={alAbrirAjustes}
         alIrAAvisos={alIrAAvisos}
       />
@@ -433,6 +445,7 @@ function Inicio({
   nombre,
   alEntregar,
   alRecibir,
+  alVender,
   alAbrirAjustes,
   alIrAAvisos,
 }: {
@@ -441,6 +454,8 @@ function Inicio({
   nombre: string;
   alEntregar(): void;
   alRecibir(): void;
+  /** Solo el administrador: a los demás no se les muestra. */
+  alVender: (() => void) | null;
   alAbrirAjustes(): void;
   alIrAAvisos(): void;
 }) {
@@ -501,6 +516,18 @@ function Inicio({
             <span className="mt-0.5 block text-sm text-tinta-2">Cilindros que vuelven al stock</span>
           </span>
         </button>
+
+        {/* Más chico que los otros dos: es lo menos frecuente, y no se confunde con entregar. */}
+        {alVender !== null && (
+          <button
+            type="button"
+            onClick={alVender}
+            className="flex h-14 w-full items-center justify-between rounded-2xl border border-linea-fuerte bg-white px-5 text-left active:bg-fondo"
+          >
+            <span className="text-base font-semibold">Vender cilindros</span>
+            <Adelante className="size-5 shrink-0 text-tinta-2" />
+          </button>
+        )}
 
         {cobrar.cantidad > 0 && (
           <button

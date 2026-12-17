@@ -18,7 +18,9 @@ import {
   type FilaCilindro,
   type FilaCliente,
   type FilaMovimiento,
+  type FilaPrecioVenta,
   type FilaTarifa,
+  type FilaVenta,
   type FilaTextosAviso,
   type Perfil,
 } from './filas';
@@ -142,14 +144,14 @@ async function traerTodo<T>(tabla: string, columnas: string, orden: string[]): P
 
 /** La foto completa del estado, tal como la base se la entrega a este usuario. */
 export async function cargarEstado(perfil: Perfil): Promise<EstadoApp> {
-  const [clientes, cilindros, tarifas, arriendos, movimientos, anulaciones, avisos, textos, tiposGas, pesos] = await Promise.all([
+  const [clientes, cilindros, tarifas, arriendos, movimientos, anulaciones, avisos, textos, tiposGas, pesos, ventas, preciosVenta] = await Promise.all([
     traerTodo<FilaCliente>('clientes', 'id, nombre, tipo, documento, telefono, email, direccion, ciudad, notas', ['nombre', 'id']),
     traerTodo<FilaCilindro>('cilindros', 'id, serie, tipo_gas, kg, activo', ['serie']),
     // A un empleado esto le vuelve vacío: la base no le entrega tarifas.
     traerTodo<FilaTarifa>('tarifas', 'cilindro_id, tarifa_mensual', ['cilindro_id']),
     traerTodo<FilaArriendo>(
       'arriendos',
-      'id, cilindro_id, cliente_id, fecha_entrega, fecha_devolucion, tipo_gas, abierto_por, cerrado_por',
+      'id, cilindro_id, cliente_id, fecha_entrega, fecha_devolucion, tipo_gas, abierto_por, cerrado_por, perdonado_desde',
       ['fecha_entrega', 'id'],
     ),
     traerTodo<FilaMovimiento>(
@@ -166,6 +168,13 @@ export async function cargarEstado(perfil: Perfil): Promise<EstadoApp> {
     supabase.from('textos_aviso').select('con_cargo, por_vencer, copia_mail').maybeSingle(),
     traerTodo<TipoGas>('tipos_gas', 'nombre, activo, orden', ['orden', 'nombre']),
     traerTodo<{ kg: number | string; activo: boolean }>('tamanos', 'kg, activo', ['kg']),
+    traerTodo<FilaVenta>(
+      'ventas',
+      'id, cilindro_id, cliente_id, fecha, lote_id, operador, creado_en, arriendo_id, deshecha_operador, deshecha_en',
+      ['creado_en', 'id'],
+    ),
+    // A un empleado esto le vuelve vacío: la base no le entrega precios.
+    traerTodo<FilaPrecioVenta>('precios_venta', 'venta_id, precio', ['venta_id']),
   ]);
 
   if (textos.error !== null) throw falla(textos.error);
@@ -182,6 +191,8 @@ export async function cargarEstado(perfil: Perfil): Promise<EstadoApp> {
       textosAviso: textos.data as FilaTextosAviso | null,
       tiposGas,
       pesos,
+      ventas,
+      preciosVenta,
     },
     perfil.nombre,
   );
@@ -257,6 +268,54 @@ export async function confirmarLote(
  */
 export async function deshacerMovimientos(ids: string[]): Promise<void> {
   const { error } = await supabase.rpc('deshacer_movimientos', { p_movimientos: ids });
+  if (error !== null) throw falla(error);
+}
+
+export type VentaConfirmada = {
+  loteId: string;
+  /** La fecha de la venta, como quedó grabada. */
+  fecha: FechaISO;
+  ventas: { id: string; serie: string; precio: number; cerroArriendo: boolean }[];
+  total: number;
+};
+
+type RespuestaDeVenta = {
+  lote_id: string;
+  fecha: string;
+  ventas: { id: string; serie: string; precio: number | string; cerro_arriendo: boolean }[];
+  total: number | string;
+};
+
+/**
+ * Vende esos cilindros a ese cliente, todo o nada: si alguno no se puede, la
+ * base no vende ninguno y el error dice cuál y por qué. Solo el administrador.
+ */
+export async function vender(
+  clienteId: string,
+  items: { serie: string; precio: number }[],
+  fecha: FechaISO,
+): Promise<VentaConfirmada> {
+  const { data, error } = await supabase.rpc('vender', {
+    p_cliente_id: clienteId,
+    p_series: items.map((i) => i.serie),
+    p_precios: items.map((i) => i.precio),
+    p_fecha: fecha,
+  });
+
+  if (error !== null) throw falla(error);
+
+  const r = data as RespuestaDeVenta;
+  return {
+    loteId: r.lote_id,
+    fecha: r.fecha,
+    ventas: r.ventas.map((v) => ({ id: v.id, serie: v.serie, precio: Number(v.precio), cerroArriendo: v.cerro_arriendo })),
+    total: Number(r.total),
+  };
+}
+
+/** El cilindro vuelve a donde estaba. Solo el administrador. */
+export async function deshacerVenta(id: string): Promise<void> {
+  const { error } = await supabase.rpc('deshacer_venta', { p_venta_id: id });
   if (error !== null) throw falla(error);
 }
 

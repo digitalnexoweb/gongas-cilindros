@@ -132,6 +132,20 @@ export function importeArriendo(dias: number, tarifaMensual: number): number {
   return Math.round(diasFacturables(dias) * tarifaDiaria(tarifaMensual));
 }
 
+/**
+ * Los días que cuentan para el cargo. Son los transcurridos, salvo que el
+ * cliente haya comprado el cilindro: ahí el reloj de la plata se corta el día
+ * antes de `perdonadoDesde`, el primer día del mes de la venta. El reloj de los
+ * días sigue mostrando todo lo que estuvo en el cliente.
+ */
+export function diasCobrables(
+  arriendo: { fechaEntrega: FechaISO; perdonadoDesde?: FechaISO | null },
+  dias: number,
+): number {
+  if (arriendo.perdonadoDesde == null) return dias;
+  return Math.min(dias, diasEntre(arriendo.fechaEntrega, sumarDias(arriendo.perdonadoDesde, -1)));
+}
+
 /** Estado del arriendo según la tabla de la sección 5. */
 export function estadoArriendo(dias: number): EstadoArriendo {
   if (dias > DIAS_GRACIA) return 'generando_cargo';
@@ -159,17 +173,18 @@ export type CalculoArriendo = {
  * el cálculo sea determinista.
  */
 export function calcularArriendo(
-  arriendo: { fechaEntrega: FechaISO; fechaDevolucion: FechaISO | null },
+  arriendo: { fechaEntrega: FechaISO; fechaDevolucion: FechaISO | null; perdonadoDesde?: FechaISO | null },
   tarifaMensual: number,
   hoy: FechaISO,
 ): CalculoArriendo {
   const dias = diasTranscurridos(arriendo.fechaEntrega, arriendo.fechaDevolucion, hoy);
+  const cobrables = diasCobrables(arriendo, dias);
 
   return {
     dias,
-    diasFacturables: diasFacturables(dias),
+    diasFacturables: diasFacturables(cobrables),
     tarifaDiaria: tarifaDiaria(tarifaMensual),
-    importe: importeArriendo(dias, tarifaMensual),
+    importe: importeArriendo(cobrables, tarifaMensual),
     estado: estadoArriendo(dias),
     abierto: arriendo.fechaDevolucion === null,
   };

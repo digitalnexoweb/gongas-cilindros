@@ -10,7 +10,7 @@ import {
 } from 'react';
 
 import * as repositorio from '../datos/repositorio';
-import type { LoteConfirmado } from '../datos/repositorio';
+import type { LoteConfirmado, VentaConfirmada } from '../datos/repositorio';
 import type { Perfil } from '../datos/filas';
 import { hoyISO, type FechaISO } from '../dominio/arriendo';
 import type { Cliente, EstadoApp, TextosAviso, TipoMovimiento } from '../dominio/tipos';
@@ -74,6 +74,10 @@ type ContextoEstado = {
   deshacerMovimientos(ids: string[]): Promise<void>;
   /** Borra del todo movimientos ya deshechos, y recarga. */
   borrarDeshechos(ids: string[]): Promise<void>;
+  /** Solo el administrador. Todo o nada, y recarga. */
+  vender(clienteId: string, items: { serie: string; precio: number }[], fecha: FechaISO): Promise<VentaConfirmada>;
+  /** Solo el administrador. El cilindro vuelve a donde estaba. Recarga. */
+  deshacerVenta(id: string): Promise<void>;
   /** Solo el administrador, y solo un cliente sin historia real. Recarga. */
   borrarCliente(id: string): Promise<void>;
   /** Solo el administrador, y solo un cilindro sin historia real. Recarga. */
@@ -249,6 +253,15 @@ export function ProveedorEstado({ children }: { children: ReactNode }) {
       },
       async borrarDeshechos(ids) {
         await repositorio.borrarDeshechos(ids);
+        await recargar();
+      },
+      async vender(clienteId, items, fecha) {
+        const venta = await repositorio.vender(clienteId, items, fecha);
+        await recargar();
+        return venta;
+      },
+      async deshacerVenta(id) {
+        await repositorio.deshacerVenta(id);
         await recargar();
       },
       async borrarCliente(id) {
